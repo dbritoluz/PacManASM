@@ -1,3 +1,26 @@
+; ================================================================================
+; GUIA DE LEITURA - COMENTARIOS DIDATICOS ADICIONADOS SEM ALTERAR O JOGO
+; ================================================================================
+; Este arquivo preserva integralmente todas as linhas originais de codigo e dados.
+; Foram INSERIDAS apenas linhas iniciadas por ponto e virgula (;).
+; A explicacao abaixo e para leitura/avaliacao; os comentarios nao sao executados.
+;
+; ARQUITETURA: processador ICMC, palavras de 16 bits, registradores R0..R7.
+; TELA: 40 colunas x 30 linhas = 1200 enderecos lineares (0..1199).
+; ENDERECAMENTO: posicao = linha*40 + coluna; cima = -40; baixo = +40;
+; direita = +1; esquerda = -1.
+; MAPA LOGICO: # parede; . bolinha; espaco corredor livre.
+; VIDEO: OUTCHAR usa caractere + (indice_de_cor * 256).
+; PAREDE AZUL: sprite 7 + 12*256 = 3079; Pac-Man: sprites 1 e 2 amarelos.
+; FANTASMAS: indices 3 (vermelho), 10 (rosa), 5 (ciano), 6 (oliva).
+; PILHA: CALL/RTS e PUSH/POP; a ordem inversa dos POP evita corromper estado.
+; AI: cada inimigo escolhe entre vizinhos validos pela distancia de Manhattan.
+; CONTROLES: Espaco inicia, WASD move, P pausa, R reinicia e Q encerra.
+; IMPORTANTE: telas armazenadas em pares (indice de video, glifo+cor).
+; Sao guardadas somente celulas visiveis; 65534 marca o fim de cada vetor.
+; Cada static preserva EXATAMENTE seu valor original e nao deve ser editado.
+; ================================================================================
+
 ; ================================================================
 ; PAC-MAN ICMC - JOGO COMPLETO (candidato a validacao no simulador)
 ; Tela 40x30 | WASD mover | P pausar | R reiniciar | Q sair
@@ -5,113 +28,213 @@
 ; Sprites personalizados: indices 1 e 2 (Pac-Man); 3 a 6 (fantasmas).
 ; ================================================================
 
+; Salto incondicional para inicio; nao empilha endereco de retorno.
 JMP inicio
 
+; VARIAVEL mapa: Vetor de 1200 celulas logicas: uma posicao para cada coluna/linha da tela 40x30. Guarda # para parede, . para bolinha e espaco para livre.
 mapa: var #1200
+; VARIAVEL pontos: Quantidade acumulada de bolinhas coletadas pelo Pac-Man; incrementada ao consumir um ponto.
 pontos: var #1
+; VARIAVEL restantes: Numero de bolinhas ainda presentes no mapa; quando chega a zero o jogo entra na tela de vitoria.
 restantes: var #1
+; VARIAVEL vidas: Vidas disponiveis, inicializadas em tres e reduzidas quando ocorre contato com fantasma.
 vidas: var #1
+; VARIAVEL estadoJogo: Estado da pausa: 0 = em execucao; 1 = pausado. A tela permanece visivel durante a pausa.
 estadoJogo: var #1
+; VARIAVEL posPacman: Indice linear atual do Pac-Man na tela 40x30; posicao = linha*40 + coluna.
 posPacman: var #1
+; VARIAVEL direcaoPacman: Ultimo sentido do Pac-Man: 0 cima, 1 direita, 2 baixo, 3 esquerda; alimenta a antecipacao do fantasma rosa.
 direcaoPacman: var #1
+; VARIAVEL spritePacman: Indice do caractere personalizado: 1 ou 2, alternado apos movimento valido para simular a boca abrindo/fechando.
 spritePacman: var #1     ; alterna entre 1 e 2 a cada movimento valido
+; VARIAVEL contadorFantasma: Contador rapido dos inimigos. Vai ate 2000 antes de incrementar o contador lento.
 contadorFantasma: var #1
+; VARIAVEL contadorFantasmaLento: Contador lento, de 0 a 50 ciclos do contador rapido, usado para cadenciar a movimentacao dos fantasmas.
 contadorFantasmaLento: var #1
+; VARIAVEL contadorPacman: Intervalo de espera entre movimentos validos do Pac-Man; evita que uma tecla gere muitos passos.
 contadorPacman: var #1
+; VARIAVEL faseIA: Fase periodica de comportamento dos inimigos; alterna patrulha e perseguicao nos fantasmas 2 e 3.
 faseIA: var #1
+; VARIAVEL flagDano: Sinalizador de colisao: 1 quando Pac-Man e fantasma entram em contato; evita aplicar o dano no meio de uma sub-rotina.
 flagDano: var #1
 
+; VARIAVEL posFantasmas: Vetor de quatro posicoes lineares atuais (indices 0..3), uma para cada fantasma.
 posFantasmas: var #4
+; VARIAVEL antFantasmas: Vetor de quatro posicoes anteriores. Permite evitar retorno imediato na escolha de caminho.
 antFantasmas: var #4
+; VARIAVEL indiceFantasma: Indice (0..3) do fantasma atualmente processado; exclui o proprio fantasma do teste de ocupacao.
 indiceFantasma: var #1
+; VARIAVEL posAtualFantasma: Copia em memoria da posicao do fantasma em processamento; facilita o uso nas sub-rotinas de busca.
 posAtualFantasma: var #1
+; VARIAVEL posAnteriorFantasma: Copia da posicao anterior do mesmo fantasma, usada para impedir ida e volta repetitiva.
 posAnteriorFantasma: var #1
+; VARIAVEL melhorPosFantasma: Melhor posicao candidata encontrada dentre os vizinhos validos do fantasma.
 melhorPosFantasma: var #1
+; VARIAVEL melhorDistFantasma: Menor distancia Manhattan encontrada ate agora; inicia com valor alto (32767).
 melhorDistFantasma: var #1
+; VARIAVEL alvoFantasma: Posicao-alvo de um inimigo: pode ser a do jogador, uma posicao antecipada ou um canto fixo.
 alvoFantasma: var #1
+; VARIAVEL candidatoFantasma: Variavel auxiliar reservada para um possivel candidato de movimento; nao e usada nas rotinas ativas desta versao.
 candidatoFantasma: var #1
+; VARIAVEL qtdTentativas: Variavel auxiliar reservada; nao participa do fluxo ativo de movimentacao nesta versao.
 qtdTentativas: var #1
 
+; TEXTO textoTitulo: Titulo exibido pelo HUD durante o jogo.
 textoTitulo: string "PAC-MAN ICMC"
+; TEXTO textoScore: Rotulo do placar.
 textoScore: string "SCORE:"
+; TEXTO textoVidas: Rotulo das vidas restantes.
 textoVidas: string "VIDAS:"
+; TEXTO textoRest: Rotulo das bolinhas pendentes.
 textoRest: string "REST:"
+; TEXTO textoInicio: Texto legado do menu; a tela atual usa os dados do gerador e nao este texto.
 textoInicio: string " PAC-MAN ICMC - JOGO DE ASSEMBLY "
+; TEXTO textoInstrucoes: Texto legado com comandos; os controles da tela inicial foram desenhados no gerador.
 textoInstrucoes: string "WASD: MOVER   P: PAUSA   R: REINICIA"
+; TEXTO textoPressione: Texto legado solicitando Espaco; a rotina esperaInicio continua lendo a tecla.
 textoPressione: string "PRESSIONE ESPACO PARA INICIAR"
+; TEXTO textoPausa: Mensagem temporaria exibida ao pausar durante uma partida.
 textoPausa: string "PAUSADO - P PARA CONTINUAR"
+; TEXTO textoVitoria: Texto legado de vitoria; substituido visualmente pela tela exportada.
 textoVitoria: string "VOCE VENCEU! R PARA REINICIAR"
+; TEXTO textoDerrota: Texto legado de derrota; substituido visualmente pela tela exportada.
 textoDerrota: string "GAME OVER! R PARA REINICIAR"
+; TEXTO textoAjuda: Rodape de comandos mostrado durante a partida.
 textoAjuda: string "WASD MOVE  P PAUSA  R REINICIA  Q SAI"
 
+; ----------------------------------------------------------------
+; ROTULO: inicio
+; FINALIDADE: Entrada do programa apos JMP inicial. Configura registradores de uso frequente e desenha a tela de abertura criada no Gerador de Tela.
+; ----------------------------------------------------------------
 inicio:
+    ; Carrega em R4 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #1
+    ; Carrega em R5 largura da linha da tela; LOADN nao consulta a memoria nesse instante.
     LOADN R5, #40
+    ; Carrega em R6 endereco de memoria do simbolo mapa; LOADN nao consulta a memoria nesse instante.
     LOADN R6, #mapa
     ; Limpa a tela antes de desenhar os elementos do menu.
+    ; Chama a sub-rotina limpaTelaVisual; endereco de retorno vai para a pilha.
     CALL limpaTelaVisual
+    ; Chama a sub-rotina imprimeTelaInicioPersonalizada; endereco de retorno vai para a pilha.
     CALL imprimeTelaInicioPersonalizada
 
+; ----------------------------------------------------------------
+; ROTULO: esperaInicio
+; FINALIDADE: Laco de menu: le teclado ate Espaco iniciar ou q encerrar. Outros caracteres sao ignorados.
+; ----------------------------------------------------------------
 esperaInicio:
+    ; Le entrada do teclado para R0; sem tecla disponivel, a rotina segue sem bloquear.
     INCHAR R0
+    ; Carrega em R1 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #' '
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para comecaPartida quando o resultado da comparacao anterior indica igualdade.
     JEQ comecaPartida
+    ; Carrega em R1 tecla Q; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'q'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para encerrarJogo quando o resultado da comparacao anterior indica igualdade.
     JEQ encerrarJogo
+    ; Salto incondicional para esperaInicio; nao empilha endereco de retorno.
     JMP esperaInicio
 
+; ----------------------------------------------------------------
+; ROTULO: comecaPartida
+; FINALIDADE: Recarrega constantes de tela e salta para a montagem do mapa e inicio da partida.
+; ----------------------------------------------------------------
 comecaPartida:
+    ; Carrega em R4 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #1
+    ; Carrega em R5 largura da linha da tela; LOADN nao consulta a memoria nesse instante.
     LOADN R5, #40
+    ; Carrega em R6 endereco de memoria do simbolo mapa; LOADN nao consulta a memoria nesse instante.
     LOADN R6, #mapa
+    ; Salto incondicional para main; nao empilha endereco de retorno.
     JMP main
 
+; ----------------------------------------------------------------
+; ROTULO: main
+; FINALIDADE: Inicializacao do tabuleiro. R4=1, R5=40 e R6=endereco-base de mapa; usados por rotinas de desenho e colisao.
+; ----------------------------------------------------------------
 main:
     ; Constantes utilizadas no desenho
+    ; Carrega em R4 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #1
+    ; Carrega em R5 largura da linha da tela; LOADN nao consulta a memoria nesse instante.
     LOADN R5, #40
+    ; Carrega em R6 endereco de memoria do simbolo mapa; LOADN nao consulta a memoria nesse instante.
     LOADN R6, #mapa
 
     ; Inicializa o mapa com espacos
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Carrega em R2 total de celulas (40x30); LOADN nao consulta a memoria nesse instante.
     LOADN R2, #1200
 
+; ----------------------------------------------------------------
+; ROTULO: limpaMapa
+; FINALIDADE: Preenche as 1200 celulas logicas com espacos antes de desenhar o novo labirinto.
+; ----------------------------------------------------------------
 limpaMapa:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para iniciaMapa quando o resultado da comparacao anterior indica igualdade.
     JEQ iniciaMapa
 
+    ; Chama a sub-rotina gravaCelula; endereco de retorno vai para a pilha.
     CALL gravaCelula
+    ; Soma R1 + R4, salvando o resultado em R1.
     ADD R1, R1, R4
+    ; Salto incondicional para limpaMapa; nao empilha endereco de retorno.
     JMP limpaMapa
 
 ; =========================================
 ; PAREDES EXTERNAS
 ; =========================================
 
+; ----------------------------------------------------------------
+; ROTULO: iniciaMapa
+; FINALIDADE: Constroi paredes externas e internas usando simbolo logico #, independente do sprite azul visto na tela.
+; ----------------------------------------------------------------
 iniciaMapa:
+    ; Carrega em R0 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #'#'
 
     ; Parede superior
+    ; Carrega em R1 valor imediato #201; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #201
+    ; Carrega em R2 valor imediato #239; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #239
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Parede inferior
+    ; Carrega em R1 valor imediato #961; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #961
+    ; Carrega em R2 valor imediato #999; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #999
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Parede esquerda
+    ; Carrega em R1 valor imediato #241; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #241
+    ; Carrega em R2 valor imediato #961; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #961
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
     ; Parede direita
+    ; Carrega em R1 valor imediato #278; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #278
+    ; Carrega em R2 valor imediato #998; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #998
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
 ; =========================================
@@ -119,46 +242,76 @@ iniciaMapa:
 ; =========================================
 
     ; Regiao superior
+    ; Carrega em R1 valor imediato #324; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #324
+    ; Carrega em R2 valor imediato #334; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #334
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #346; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #346
+    ; Carrega em R2 valor imediato #356; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #356
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #444; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #444
+    ; Carrega em R2 valor imediato #453; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #453
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #467; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #467
+    ; Carrega em R2 valor imediato #476; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #476
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Regiao inferior
+    ; Carrega em R1 valor imediato #724; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #724
+    ; Carrega em R2 valor imediato #733; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #733
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #747; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #747
+    ; Carrega em R2 valor imediato #756; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #756
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #844; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #844
+    ; Carrega em R2 valor imediato #854; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #854
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #866; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #866
+    ; Carrega em R2 valor imediato #876; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #876
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Divisorias verticais
+    ; Carrega em R1 valor imediato #489; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #489
+    ; Carrega em R2 valor imediato #689; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #689
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
+    ; Carrega em R1 valor imediato #510; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #510
+    ; Carrega em R2 valor imediato #710; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #710
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
 ; =========================================
@@ -166,93 +319,164 @@ iniciaMapa:
 ; =========================================
 
     ; Parede superior com abertura
+    ; Carrega em R1 valor imediato #496; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #496
+    ; Carrega em R2 valor imediato #499; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #499
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
+    ; Carrega em R1 valor imediato #501; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #501
+    ; Carrega em R2 valor imediato #504; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #504
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Parede inferior
+    ; Carrega em R1 valor imediato #616; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #616
+    ; Carrega em R2 valor imediato #624; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #624
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Laterais
+    ; Carrega em R1 valor imediato #536; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #536
+    ; Carrega em R2 valor imediato #616; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #616
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
+    ; Carrega em R1 valor imediato #543; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #543
+    ; Carrega em R2 valor imediato #623; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #623
+    ; Chama a sub-rotina linhaVertical; endereco de retorno vai para a pilha.
     CALL linhaVertical
 
     ; Preenche os corredores
+    ; Salto incondicional para preparaPontos; nao empilha endereco de retorno.
     JMP preparaPontos
 
 ; =========================================
 ; BOLINHAS PELOS CORREDORES
 ; =========================================
 
+; ----------------------------------------------------------------
+; ROTULO: preparaPontos
+; FINALIDADE: Percorre os corredores e prepara a populacao de bolinhas.
+; ----------------------------------------------------------------
 preparaPontos:
     ; Inicio da primeira linha interna
+    ; Carrega em R3 valor imediato #240; LOADN nao consulta a memoria nesse instante.
     LOADN R3, #240
 
+; ----------------------------------------------------------------
+; ROTULO: proximaLinha
+; FINALIDADE: Define inicio e fim das colunas de uma linha, avancando depois em passos de 40.
+; ----------------------------------------------------------------
 proximaLinha:
+    ; Carrega em R7 valor imediato #960; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #960
+    ; Compara R3 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R3, R7
+    ; Desvia para limpaCasa quando o resultado da comparacao anterior indica igualdade.
     JEQ limpaCasa
 
     ; Colunas 2 ate 37
+    ; Copia conteudo de R3 para R1, preservando a origem.
     MOV R1, R3
+    ; Carrega em R7 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #2
+    ; Soma R1 + R7, salvando o resultado em R1.
     ADD R1, R1, R7
 
+    ; Copia conteudo de R3 para R2, preservando a origem.
     MOV R2, R3
+    ; Carrega em R7 valor imediato #38; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #38
+    ; Soma R2 + R7, salvando o resultado em R2.
     ADD R2, R2, R7
 
+; ----------------------------------------------------------------
+; ROTULO: preencheLinha
+; FINALIDADE: Le o conteudo logico: so coloca ponto quando a celula nao contem uma parede.
+; ----------------------------------------------------------------
 preencheLinha:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para avancaLinha quando o resultado da comparacao anterior indica igualdade.
     JEQ avancaLinha
 
     ; Consulta o conteudo do mapa
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
 
     ; Nao coloca ponto sobre paredes
+    ; Carrega em R7 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #'#'
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para pulaCelula quando o resultado da comparacao anterior indica igualdade.
     JEQ pulaCelula
 
+    ; Carrega em R0 simbolo de ponto/bolinha; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #'.'
+    ; Chama a sub-rotina gravaCelula; endereco de retorno vai para a pilha.
     CALL gravaCelula
 
+; ----------------------------------------------------------------
+; ROTULO: pulaCelula
+; FINALIDADE: Nao sobrepoe bolinha a parede; apenas avanca o cursor horizontal.
+; ----------------------------------------------------------------
 pulaCelula:
+    ; Soma R1 + R4, salvando o resultado em R1.
     ADD R1, R1, R4
+    ; Salto incondicional para preencheLinha; nao empilha endereco de retorno.
     JMP preencheLinha
 
+; ----------------------------------------------------------------
+; ROTULO: avancaLinha
+; FINALIDADE: Soma largura 40 ao inicio atual e passa para a proxima linha.
+; ----------------------------------------------------------------
 avancaLinha:
+    ; Soma R3 + R5, salvando o resultado em R3.
     ADD R3, R3, R5
+    ; Salto incondicional para proximaLinha; nao empilha endereco de retorno.
     JMP proximaLinha
 
 ; =========================================
 ; LIMPEZA DA CASA DOS FANTASMAS
 ; =========================================
 
+; ----------------------------------------------------------------
+; ROTULO: limpaCasa
+; FINALIDADE: Apaga pontos de dentro da casa dos fantasmas para deixa-la livre para o movimento inicial.
+; ----------------------------------------------------------------
 limpaCasa:
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
 
     ; Interior da primeira linha
+    ; Carrega em R1 valor imediato #537; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #537
+    ; Carrega em R2 valor imediato #543; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #543
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
     ; Interior da segunda linha
+    ; Carrega em R1 valor imediato #577; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #577
+    ; Carrega em R2 valor imediato #583; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #583
+    ; Chama a sub-rotina linhaHorizontal; endereco de retorno vai para a pilha.
     CALL linhaHorizontal
 
 ; =========================================
@@ -268,496 +492,1061 @@ limpaCasa:
 ; ================================================================
 ; INICIALIZACAO DA PARTIDA
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: preparaPacman
+; FINALIDADE: Zera contadores, pontos e flags; define tres vidas, posicao 780 e sprite inicial; conta bolinhas e desenha personagens.
+; ----------------------------------------------------------------
 preparaPacman:
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel pontos.
     STORE pontos, R0
+    ; Armazena o valor de R0 na variavel estadoJogo.
     STORE estadoJogo, R0
+    ; Armazena o valor de R0 na variavel faseIA.
     STORE faseIA, R0
+    ; Armazena o valor de R0 na variavel contadorFantasma.
     STORE contadorFantasma, R0
+    ; Armazena o valor de R0 na variavel contadorFantasmaLento.
     STORE contadorFantasmaLento, R0
+    ; Armazena o valor de R0 na variavel contadorPacman.
     STORE contadorPacman, R0
+    ; Armazena o valor de R0 na variavel flagDano.
     STORE flagDano, R0
+    ; Carrega em R0 valor imediato #3; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #3
+    ; Armazena o valor de R0 na variavel vidas.
     STORE vidas, R0
+    ; Carrega em R0 valor imediato #780; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #780
+    ; Armazena o valor de R0 na variavel posPacman.
     STORE posPacman, R0
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel direcaoPacman.
     STORE direcaoPacman, R0
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Armazena o valor de R0 na variavel spritePacman.
     STORE spritePacman, R0
     ; Remove o ponto da casa inicial
+    ; Carrega em R7 endereco de memoria do simbolo mapa; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #mapa
+    ; Carrega em R0 valor imediato #780; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #780
+    ; Soma R7 + R0, salvando o resultado em R7.
     ADD R7, R7, R0
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
     ; Conta pontos existentes, para detectar vitoria
+    ; Chama a sub-rotina contaBolinhas; endereco de retorno vai para a pilha.
     CALL contaBolinhas
+    ; Chama a sub-rotina iniciaFantasmas; endereco de retorno vai para a pilha.
     CALL iniciaFantasmas
+    ; Chama a sub-rotina desenhaHUD; endereco de retorno vai para a pilha.
     CALL desenhaHUD
+    ; Chama a sub-rotina desenhaPacman; endereco de retorno vai para a pilha.
     CALL desenhaPacman
+    ; Chama a sub-rotina desenhaTodosFantasmas; endereco de retorno vai para a pilha.
     CALL desenhaTodosFantasmas
 
 ; ================================================================
 ; LOOP PRINCIPAL COM TECLADO NAO BLOQUEANTE E DOIS COOLDOWNS
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: loopJogo
+; FINALIDADE: Laco principal nao bloqueante; trata teclado, reinicio, saida, pausa e temporizadores.
+; ----------------------------------------------------------------
 loopJogo:
+    ; Le entrada do teclado para R0; sem tecla disponivel, a rotina segue sem bloquear.
     INCHAR R0
+    ; Carrega em R1 tecla Q; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'q'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para encerrarJogo quando o resultado da comparacao anterior indica igualdade.
     JEQ encerrarJogo
+    ; Carrega em R1 tecla R; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'r'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para inicio quando o resultado da comparacao anterior indica igualdade.
     JEQ inicio
+    ; Carrega em R1 tecla P; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'p'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para alternaPausa quando o resultado da comparacao anterior indica igualdade.
     JEQ alternaPausa
 
+    ; Le a variavel de memoria estadoJogo e coloca seu conteudo em R1.
     LOAD R1, estadoJogo
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para cicloPausado quando o resultado da comparacao anterior indica diferenca.
     JNE cicloPausado
 
     ; Le comando apenas quando terminou intervalo do Pac-Man
+    ; Le a variavel de memoria contadorPacman e coloca seu conteudo em R1.
     LOAD R1, contadorPacman
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para recebeComando quando o resultado da comparacao anterior indica igualdade.
     JEQ recebeComando
+    ; Decrementa R1 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R1
+    ; Armazena o valor de R1 na variavel contadorPacman.
     STORE contadorPacman, R1
+    ; Salto incondicional para relogioInimigos; nao empilha endereco de retorno.
     JMP relogioInimigos
 
+; ----------------------------------------------------------------
+; ROTULO: recebeComando
+; FINALIDADE: Compara a tecla recebida com WASD e direciona para calcular o deslocamento do Pac-Man.
+; ----------------------------------------------------------------
 recebeComando:
+    ; Carrega em R1 tecla W; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'w'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para andaCima quando o resultado da comparacao anterior indica igualdade.
     JEQ andaCima
+    ; Carrega em R1 tecla S; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'s'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para andaBaixo quando o resultado da comparacao anterior indica igualdade.
     JEQ andaBaixo
+    ; Carrega em R1 tecla A; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'a'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para andaEsquerda quando o resultado da comparacao anterior indica igualdade.
     JEQ andaEsquerda
+    ; Carrega em R1 tecla D; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'d'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para andaDireita quando o resultado da comparacao anterior indica igualdade.
     JEQ andaDireita
+    ; Salto incondicional para relogioInimigos; nao empilha endereco de retorno.
     JMP relogioInimigos
 
+; ----------------------------------------------------------------
+; ROTULO: andaCima
+; FINALIDADE: Define direcao 0; deslocamento vertical de -40 no indice linear.
+; ----------------------------------------------------------------
 andaCima:
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel direcaoPacman.
     STORE direcaoPacman, R0
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Subtrai R5 de R1, gravando em R1.
     SUB R1, R1, R5
+    ; Salto incondicional para validaPassoPacman; nao empilha endereco de retorno.
     JMP validaPassoPacman
+; ----------------------------------------------------------------
+; ROTULO: andaDireita
+; FINALIDADE: Define direcao 1; deslocamento horizontal de +1.
+; ----------------------------------------------------------------
 andaDireita:
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Armazena o valor de R0 na variavel direcaoPacman.
     STORE direcaoPacman, R0
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Soma R1 + R4, salvando o resultado em R1.
     ADD R1, R1, R4
+    ; Salto incondicional para validaPassoPacman; nao empilha endereco de retorno.
     JMP validaPassoPacman
+; ----------------------------------------------------------------
+; ROTULO: andaBaixo
+; FINALIDADE: Define direcao 2; deslocamento vertical de +40.
+; ----------------------------------------------------------------
 andaBaixo:
+    ; Carrega em R0 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #2
+    ; Armazena o valor de R0 na variavel direcaoPacman.
     STORE direcaoPacman, R0
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Soma R1 + R5, salvando o resultado em R1.
     ADD R1, R1, R5
+    ; Salto incondicional para validaPassoPacman; nao empilha endereco de retorno.
     JMP validaPassoPacman
+; ----------------------------------------------------------------
+; ROTULO: andaEsquerda
+; FINALIDADE: Define direcao 3; deslocamento horizontal de -1.
+; ----------------------------------------------------------------
 andaEsquerda:
+    ; Carrega em R0 valor imediato #3; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #3
+    ; Armazena o valor de R0 na variavel direcaoPacman.
     STORE direcaoPacman, R0
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Subtrai R4 de R1, gravando em R1.
     SUB R1, R1, R4
 
+; ----------------------------------------------------------------
+; ROTULO: validaPassoPacman
+; FINALIDADE: Primeira validacao do indice candidato para evitar leitura de memoria fora do intervalo.
+; ----------------------------------------------------------------
 validaPassoPacman:
     ; Nunca consulta memoria fora da tela
+    ; Carrega em R2 valor imediato #1199; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #1199
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para testaParedePacman quando o resultado da comparacao anterior indica menor ou igual.
     JLE testaParedePacman
+    ; Salto incondicional para relogioInimigos; nao empilha endereco de retorno.
     JMP relogioInimigos
 
+; ----------------------------------------------------------------
+; ROTULO: testaParedePacman
+; FINALIDADE: Consulta o mapa logico. Bloqueia #, verifica inimigos e trata consumo de ponto sem perder a informacao de colisao.
+; ----------------------------------------------------------------
 testaParedePacman:
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Carrega em R2 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #'#'
+    ; Compara R0 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R2
+    ; Desvia para relogioInimigos quando o resultado da comparacao anterior indica igualdade.
     JEQ relogioInimigos
     ; Impede pisar em fantasma: a vida sera descontada no loop
+    ; Chama a sub-rotina colisaoPosicaoPacman; endereco de retorno vai para a pilha.
     CALL colisaoPosicaoPacman
+    ; Le a variavel de memoria flagDano e coloca seu conteudo em R0.
     LOAD R0, flagDano
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+    ; Compara R0 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R2
+    ; Desvia para trataDano quando o resultado da comparacao anterior indica diferenca.
     JNE trataDano
     ; Coleta bolinha e remove do mapa ANTES de desenhar jogador
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Carrega em R2 valor imediato #46; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #46
+    ; Compara R0 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R2
+    ; Desvia para movePacmanVisual quando o resultado da comparacao anterior indica diferenca.
     JNE movePacmanVisual
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Le a variavel de memoria pontos e coloca seu conteudo em R0.
     LOAD R0, pontos
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Armazena o valor de R0 na variavel pontos.
     STORE pontos, R0
+    ; Le a variavel de memoria restantes e coloca seu conteudo em R0.
     LOAD R0, restantes
+    ; Decrementa R0 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R0
+    ; Armazena o valor de R0 na variavel restantes.
     STORE restantes, R0
+    ; Chama a sub-rotina desenhaHUD; endereco de retorno vai para a pilha.
     CALL desenhaHUD
 
+; ----------------------------------------------------------------
+; ROTULO: movePacmanVisual
+; FINALIDADE: Restaura a posicao anterior, grava a nova, alterna o sprite, desenha e verifica se houve vitoria.
+; ----------------------------------------------------------------
 movePacmanVisual:
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Chama a sub-rotina restauraCelula; endereco de retorno vai para a pilha.
     CALL restauraCelula
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Armazena o valor de R1 na variavel posPacman.
     STORE posPacman, R1
+    ; Chama a sub-rotina alternaSpritePacman; endereco de retorno vai para a pilha.
     CALL alternaSpritePacman
+    ; Chama a sub-rotina desenhaPacman; endereco de retorno vai para a pilha.
     CALL desenhaPacman
+    ; Carrega em R0 valor imediato #700; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #700
+    ; Armazena o valor de R0 na variavel contadorPacman.
     STORE contadorPacman, R0
+    ; Le a variavel de memoria restantes e coloca seu conteudo em R0.
     LOAD R0, restantes
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+    ; Compara R0 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R2
+    ; Desvia para telaVitoria quando o resultado da comparacao anterior indica igualdade.
     JEQ telaVitoria
+    ; Salto incondicional para relogioInimigos; nao empilha endereco de retorno.
     JMP relogioInimigos
 
 ; Relogio em duas etapas. Os valores 2000 e 50 abaixo refletem
 ; a velocidade ajustada pela usuaria: preserve para manter o ritmo.
 ; Nao usa espera bloqueante: o teclado continua sendo lido.
+; ----------------------------------------------------------------
+; ROTULO: relogioInimigos
+; FINALIDADE: Temporizacao de dois niveis (2000 x 50), permitindo manter o teclado responsivo enquanto os fantasmas se movem mais lentamente.
+; ----------------------------------------------------------------
 relogioInimigos:
+    ; Le a variavel de memoria contadorFantasma e coloca seu conteudo em R0.
     LOAD R0, contadorFantasma
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Carrega em R1 limite do contador rapido de fantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #2000
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para salvaRelogio quando o resultado da comparacao anterior indica diferenca.
     JNE salvaRelogio
 
     ; Um bloco do contador rapido terminou.
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel contadorFantasma.
     STORE contadorFantasma, R0
+    ; Le a variavel de memoria contadorFantasmaLento e coloca seu conteudo em R0.
     LOAD R0, contadorFantasmaLento
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Carrega em R1 limite do contador lento de fantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #50
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para salvaRelogioLento quando o resultado da comparacao anterior indica diferenca.
     JNE salvaRelogioLento
 
     ; Limite do contador lento atingido: move os quatro fantasmas.
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel contadorFantasmaLento.
     STORE contadorFantasmaLento, R0
+    ; Chama a sub-rotina movimentaTodosFantasmas; endereco de retorno vai para a pilha.
     CALL movimentaTodosFantasmas
+    ; Le a variavel de memoria flagDano e coloca seu conteudo em R0.
     LOAD R0, flagDano
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para trataDano quando o resultado da comparacao anterior indica diferenca.
     JNE trataDano
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
+; ----------------------------------------------------------------
+; ROTULO: salvaRelogioLento
+; FINALIDADE: Persiste o contador lento e devolve o controle ao laco.
+; ----------------------------------------------------------------
 salvaRelogioLento:
+    ; Armazena o valor de R0 na variavel contadorFantasmaLento.
     STORE contadorFantasmaLento, R0
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
+; ----------------------------------------------------------------
+; ROTULO: salvaRelogio
+; FINALIDADE: Persiste o contador rapido e devolve o controle ao laco.
+; ----------------------------------------------------------------
 salvaRelogio:
+    ; Armazena o valor de R0 na variavel contadorFantasma.
     STORE contadorFantasma, R0
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
+; ----------------------------------------------------------------
+; ROTULO: cicloPausado
+; FINALIDADE: Enquanto estadoJogo e diferente de zero, ignora movimento, mas continua a verificar teclas de controle.
+; ----------------------------------------------------------------
 cicloPausado:
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
+; ----------------------------------------------------------------
+; ROTULO: alternaPausa
+; FINALIDADE: Decide entre ativar e desativar a pausa com base no estado guardado.
+; ----------------------------------------------------------------
 alternaPausa:
+    ; Le a variavel de memoria estadoJogo e coloca seu conteudo em R0.
     LOAD R0, estadoJogo
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para iniciaPausa quando o resultado da comparacao anterior indica igualdade.
     JEQ iniciaPausa
+    ; Carrega em R1 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para terminaPausa quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaPausa
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
+; ----------------------------------------------------------------
+; ROTULO: iniciaPausa
+; FINALIDADE: Marca o jogo como pausado e escreve uma mensagem temporaria na parte inferior.
+; ----------------------------------------------------------------
 iniciaPausa:
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Armazena o valor de R0 na variavel estadoJogo.
     STORE estadoJogo, R0
+    ; Carrega em R0 endereco de memoria do simbolo textoPausa; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoPausa
+    ; Carrega em R1 valor imediato #1084; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1084
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
+; ----------------------------------------------------------------
+; ROTULO: terminaPausa
+; FINALIDADE: Remove a pausa e limpa o texto de mensagem.
+; ----------------------------------------------------------------
 terminaPausa:
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel estadoJogo.
     STORE estadoJogo, R0
+    ; Chama a sub-rotina limpaMensagem; endereco de retorno vai para a pilha.
     CALL limpaMensagem
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
 ; ================================================================
 ; VIDAS, RESPAWN E TELAS FINAIS
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: trataDano
+; FINALIDADE: Consome uma vida. Se zerar, exibe derrota; senao restaura o mapa e reinicializa a posicao dos personagens.
+; ----------------------------------------------------------------
 trataDano:
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel flagDano.
     STORE flagDano, R0
+    ; Le a variavel de memoria vidas e coloca seu conteudo em R0.
     LOAD R0, vidas
+    ; Decrementa R0 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R0
+    ; Armazena o valor de R0 na variavel vidas.
     STORE vidas, R0
+    ; Chama a sub-rotina desenhaHUD; endereco de retorno vai para a pilha.
     CALL desenhaHUD
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para telaDerrota quando o resultado da comparacao anterior indica igualdade.
     JEQ telaDerrota
     ; Remove personagens sobrepostos, restaura fundo do mapa
+    ; Chama a sub-rotina apagaTodosFantasmas; endereco de retorno vai para a pilha.
     CALL apagaTodosFantasmas
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Chama a sub-rotina restauraCelula; endereco de retorno vai para a pilha.
     CALL restauraCelula
     ; Reposiciona Pac-Man e os quatro fantasmas
+    ; Carrega em R0 valor imediato #780; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #780
+    ; Armazena o valor de R0 na variavel posPacman.
     STORE posPacman, R0
+    ; Chama a sub-rotina iniciaFantasmas; endereco de retorno vai para a pilha.
     CALL iniciaFantasmas
+    ; Chama a sub-rotina desenhaPacman; endereco de retorno vai para a pilha.
     CALL desenhaPacman
+    ; Chama a sub-rotina desenhaTodosFantasmas; endereco de retorno vai para a pilha.
     CALL desenhaTodosFantasmas
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel contadorFantasma.
     STORE contadorFantasma, R0
+    ; Armazena o valor de R0 na variavel contadorPacman.
     STORE contadorPacman, R0
+    ; Salto incondicional para loopJogo; nao empilha endereco de retorno.
     JMP loopJogo
 
+; ----------------------------------------------------------------
+; ROTULO: telaVitoria
+; FINALIDADE: Chama a tela visual de vitoria exportada, depois entra na espera por R ou Q.
+; ----------------------------------------------------------------
 telaVitoria:
     ; Limpa o labirinto e mostra a tela personalizada.
+    ; Chama a sub-rotina limpaTelaVisual; endereco de retorno vai para a pilha.
     CALL limpaTelaVisual
+    ; Chama a sub-rotina imprimeTelaVitoriaPersonalizada; endereco de retorno vai para a pilha.
     CALL imprimeTelaVitoriaPersonalizada
+    ; Salto incondicional para esperaFim; nao empilha endereco de retorno.
     JMP esperaFim
 
+; ----------------------------------------------------------------
+; ROTULO: telaDerrota
+; FINALIDADE: Chama a tela visual de Game Over exportada, depois entra na espera por R ou Q.
+; ----------------------------------------------------------------
 telaDerrota:
     ; Limpa o labirinto e mostra a tela personalizada.
+    ; Chama a sub-rotina limpaTelaVisual; endereco de retorno vai para a pilha.
     CALL limpaTelaVisual
+    ; Chama a sub-rotina imprimeTelaGameOverPersonalizada; endereco de retorno vai para a pilha.
     CALL imprimeTelaGameOverPersonalizada
+    ; Salto incondicional para esperaFim; nao empilha endereco de retorno.
     JMP esperaFim
 
+; ----------------------------------------------------------------
+; ROTULO: esperaFim
+; FINALIDADE: Laco das telas finais: r retorna ao inicio e q encerra a execucao.
+; ----------------------------------------------------------------
 esperaFim:
+    ; Le entrada do teclado para R0; sem tecla disponivel, a rotina segue sem bloquear.
     INCHAR R0
+    ; Carrega em R1 tecla R; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'r'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para inicio quando o resultado da comparacao anterior indica igualdade.
     JEQ inicio
+    ; Carrega em R1 tecla Q; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #'q'
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para encerrarJogo quando o resultado da comparacao anterior indica igualdade.
     JEQ encerrarJogo
+    ; Salto incondicional para esperaFim; nao empilha endereco de retorno.
     JMP esperaFim
 
+; ----------------------------------------------------------------
+; ROTULO: encerrarJogo
+; FINALIDADE: Executa HALT, instruindo o processador a parar.
+; ----------------------------------------------------------------
 encerrarJogo:
+    ; Interrompe a execucao do processador simulado.
     HALT
 
 ; ================================================================
 ; HUD / TEXTO
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: desenhaHUD
+; FINALIDADE: Desenha nome, pontos, vidas, pontos restantes e controles do jogo. Salva e recupera registradores usados.
+; ----------------------------------------------------------------
 desenhaHUD:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R3 para preservar seu valor durante esta rotina.
     PUSH R3
+    ; Empilha R4 para preservar seu valor durante esta rotina.
     PUSH R4
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R0 endereco de memoria do simbolo textoTitulo; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoTitulo
+    ; Carrega em R1 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
+    ; Carrega em R0 endereco de memoria do simbolo textoScore; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoScore
+    ; Carrega em R1 valor imediato #42; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #42
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
+    ; Carrega em R0 endereco de memoria do simbolo textoVidas; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoVidas
+    ; Carrega em R1 valor imediato #62; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #62
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
+    ; Carrega em R0 endereco de memoria do simbolo textoRest; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoRest
+    ; Carrega em R1 valor imediato #82; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #82
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
     ; Placar tres digitos e numero de vidas
+    ; Le a variavel de memoria pontos e coloca seu conteudo em R0.
     LOAD R0, pontos
+    ; Carrega em R1 valor imediato #49; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #49
+    ; Chama a sub-rotina desenhaTresDigitos; endereco de retorno vai para a pilha.
     CALL desenhaTresDigitos
+    ; Le a variavel de memoria vidas e coloca seu conteudo em R0.
     LOAD R0, vidas
+    ; Carrega em R1 valor imediato #69; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #69
+    ; Chama a sub-rotina desenhaTresDigitos; endereco de retorno vai para a pilha.
     CALL desenhaTresDigitos
+    ; Le a variavel de memoria restantes e coloca seu conteudo em R0.
     LOAD R0, restantes
+    ; Carrega em R1 valor imediato #88; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #88
+    ; Chama a sub-rotina desenhaTresDigitos; endereco de retorno vai para a pilha.
     CALL desenhaTresDigitos
+    ; Carrega em R0 endereco de memoria do simbolo textoAjuda; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #textoAjuda
+    ; Carrega em R1 valor imediato #1121; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1121
+    ; Chama a sub-rotina imprimeTexto; endereco de retorno vai para a pilha.
     CALL imprimeTexto
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R4 da pilha, na ordem inversa dos PUSH.
     POP R4
+    ; Recupera R3 da pilha, na ordem inversa dos PUSH.
     POP R3
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; R0 valor (0..999); R1 primeira coluna
+; ----------------------------------------------------------------
+; ROTULO: desenhaTresDigitos
+; FINALIDADE: Converte numero nao negativo em tres digitos decimais por subtracoes sucessivas de 100 e 10.
+; ----------------------------------------------------------------
 desenhaTresDigitos:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R3 para preservar seu valor durante esta rotina.
     PUSH R3
+    ; Empilha R4 para preservar seu valor durante esta rotina.
     PUSH R4
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+    ; Carrega em R3 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R3, #0
+; ----------------------------------------------------------------
+; ROTULO: contaCentHUD
+; FINALIDADE: Calcula centena diminuindo 100 ate o resto ficar menor que 100.
+; ----------------------------------------------------------------
 contaCentHUD:
+    ; Carrega em R4 valor imediato #99; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #99
+    ; Compara R0 e R4 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R4
+    ; Desvia para contaDezHUD quando o resultado da comparacao anterior indica menor ou igual.
     JLE contaDezHUD
+    ; Carrega em R4 valor imediato #100; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #100
+    ; Subtrai R4 de R0, gravando em R0.
     SUB R0, R0, R4
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para contaCentHUD; nao empilha endereco de retorno.
     JMP contaCentHUD
+; ----------------------------------------------------------------
+; ROTULO: contaDezHUD
+; FINALIDADE: Calcula dezena diminuindo 10 ate o resto ficar menor que 10.
+; ----------------------------------------------------------------
 contaDezHUD:
+    ; Carrega em R4 valor imediato #9; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #9
+    ; Compara R0 e R4 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R4
+    ; Desvia para escreveHUD quando o resultado da comparacao anterior indica menor ou igual.
     JLE escreveHUD
+    ; Carrega em R4 valor imediato #10; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #10
+    ; Subtrai R4 de R0, gravando em R0.
     SUB R0, R0, R4
+    ; Incrementa R3 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R3
+    ; Salto incondicional para contaDezHUD; nao empilha endereco de retorno.
     JMP contaDezHUD
+; ----------------------------------------------------------------
+; ROTULO: escreveHUD
+; FINALIDADE: Soma 48 aos valores de 0 a 9 para obter caracteres ASCII e exibe tres digitos por OUTCHAR.
+; ----------------------------------------------------------------
 escreveHUD:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Carrega em R4 valor imediato #48; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #48
+    ; Soma R2 + R4, salvando o resultado em R2.
     ADD R2, R2, R4
+    ; Exibe o caractere/cor codificado em R2 na posicao linear de video indicada por R1.
     OUTCHAR R2, R1
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Soma R3 + R4, salvando o resultado em R3.
     ADD R3, R3, R4
+    ; Exibe o caractere/cor codificado em R3 na posicao linear de video indicada por R1.
     OUTCHAR R3, R1
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Soma R0 + R4, salvando o resultado em R0.
     ADD R0, R0, R4
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Recupera R4 da pilha, na ordem inversa dos PUSH.
     POP R4
+    ; Recupera R3 da pilha, na ordem inversa dos PUSH.
     POP R3
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; R0 endereco do texto, R1 posicao da tela
+; ----------------------------------------------------------------
+; ROTULO: imprimeTexto
+; FINALIDADE: Sub-rotina de texto: recebe endereco inicial em R0 e posicao de tela em R1.
+; ----------------------------------------------------------------
 imprimeTexto:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Copia conteudo de R0 para R7, preservando a origem.
     MOV R7, R0
+; ----------------------------------------------------------------
+; ROTULO: imprimeTextoLoop
+; FINALIDADE: Percorre caracteres na memoria ate terminador 0 e escreve um por vez na tela.
+; ----------------------------------------------------------------
 imprimeTextoLoop:
+    ; Le indiretamente memoria[R7] e copia o valor para R2.
     LOADI R2, R7
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para terminaImprimeTexto quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaImprimeTexto
+    ; Exibe o caractere/cor codificado em R2 na posicao linear de video indicada por R1.
     OUTCHAR R2, R1
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para imprimeTextoLoop; nao empilha endereco de retorno.
     JMP imprimeTextoLoop
+; ----------------------------------------------------------------
+; ROTULO: terminaImprimeTexto
+; FINALIDADE: Desempilha os registradores modificados por imprimeTexto e retorna.
+; ----------------------------------------------------------------
 terminaImprimeTexto:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: limpaTelaVisual
+; FINALIDADE: Limpa todas as 1200 posicoes na saida de video, sem mexer nas celulas logicas do mapa.
+; ----------------------------------------------------------------
 limpaTelaVisual:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Carrega em R2 total de celulas (40x30); LOADN nao consulta a memoria nesse instante.
     LOADN R2, #1200
+; ----------------------------------------------------------------
+; ROTULO: limpaTelaLoop
+; FINALIDADE: Escreve espaco nas posicoes 0 ate 1199.
+; ----------------------------------------------------------------
 limpaTelaLoop:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para terminaLimpaTela quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaLimpaTela
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para limpaTelaLoop; nao empilha endereco de retorno.
     JMP limpaTelaLoop
+; ----------------------------------------------------------------
+; ROTULO: terminaLimpaTela
+; FINALIDADE: Restaura registradores e retorna da limpeza de tela.
+; ----------------------------------------------------------------
 terminaLimpaTela:
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: limpaMensagem
+; FINALIDADE: Apaga somente a faixa inferior usada pela mensagem de pausa.
+; ----------------------------------------------------------------
 limpaMensagem:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Carrega em R0 tecla Espaco; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #' '
+    ; Carrega em R1 valor imediato #1080; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1080
+    ; Carrega em R2 valor imediato #1120; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #1120
+; ----------------------------------------------------------------
+; ROTULO: limpaMensagemLoop
+; FINALIDADE: Escreve espacos entre as posicoes 1080 e 1119.
+; ----------------------------------------------------------------
 limpaMensagemLoop:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para terminaLimpaMensagem quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaLimpaMensagem
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para limpaMensagemLoop; nao empilha endereco de retorno.
     JMP limpaMensagemLoop
+; ----------------------------------------------------------------
+; ROTULO: terminaLimpaMensagem
+; FINALIDADE: Restitui registradores e retorna.
+; ----------------------------------------------------------------
 terminaLimpaMensagem:
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: contaBolinhas
+; FINALIDADE: Varre o intervalo interno do labirinto e totaliza as celulas contendo ponto.
+; ----------------------------------------------------------------
 contaBolinhas:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Armazena o valor de R0 na variavel restantes.
     STORE restantes, R0
+    ; Carrega em R1 valor imediato #240; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #240
+    ; Carrega em R2 valor imediato #960; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #960
+; ----------------------------------------------------------------
+; ROTULO: loopContagem
+; FINALIDADE: Le cada caractere do mapa e compara com ponto ASCII.
+; ----------------------------------------------------------------
 loopContagem:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para fimContagem quando o resultado da comparacao anterior indica igualdade.
     JEQ fimContagem
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Carrega em R7 simbolo de ponto/bolinha; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #'.'
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para proximoNaContagem quando o resultado da comparacao anterior indica diferenca.
     JNE proximoNaContagem
+    ; Le a variavel de memoria restantes e coloca seu conteudo em R0.
     LOAD R0, restantes
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Armazena o valor de R0 na variavel restantes.
     STORE restantes, R0
+; ----------------------------------------------------------------
+; ROTULO: proximoNaContagem
+; FINALIDADE: Avanca ao proximo indice da memoria do mapa.
+; ----------------------------------------------------------------
 proximoNaContagem:
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para loopContagem; nao empilha endereco de retorno.
     JMP loopContagem
+; ----------------------------------------------------------------
+; ROTULO: fimContagem
+; FINALIDADE: Restaura registradores salvos e retorna quantidade em restantes.
+; ----------------------------------------------------------------
 fimContagem:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; R1 posicao que precisa restaurar; preserva R1
+; ----------------------------------------------------------------
+; ROTULO: restauraCelula
+; FINALIDADE: Redesenha na tela o caractere logico guardado no mapa, removendo temporariamente o sprite que estava sobre a celula.
+; ----------------------------------------------------------------
 restauraCelula:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Sprite 1 = boca aberta, sprite 2 = boca quase fechada.
 ; A cor amarela e aplicada somente na renderizacao (11 * 256).
 ; O mapa continua armazenando apenas paredes, pontos e espacos.
+; ----------------------------------------------------------------
+; ROTULO: desenhaPacman
+; FINALIDADE: Combina o indice de sprite 1 ou 2 com a cor amarela 11*256 e escreve na posicao atual.
+; ----------------------------------------------------------------
 desenhaPacman:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R1.
     LOAD R1, posPacman
+    ; Le a variavel de memoria spritePacman e coloca seu conteudo em R0.
     LOAD R0, spritePacman
+    ; Carrega em R7 cor amarela 11 deslocada em 256; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #2816
+    ; Soma R0 + R7, salvando o resultado em R0.
     ADD R0, R0, R7
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Alterna as duas poses do Pac-Man apos um passo valido.
+; ----------------------------------------------------------------
+; ROTULO: alternaSpritePacman
+; FINALIDADE: Muda entre indice 1 e 2 a cada movimento valido.
+; ----------------------------------------------------------------
 alternaSpritePacman:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Le a variavel de memoria spritePacman e coloca seu conteudo em R0.
     LOAD R0, spritePacman
+    ; Carrega em R1 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #1
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para proximaBocaFechada quando o resultado da comparacao anterior indica igualdade.
     JEQ proximaBocaFechada
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Salto incondicional para salvaSpritePacman; nao empilha endereco de retorno.
     JMP salvaSpritePacman
+; ----------------------------------------------------------------
+; ROTULO: proximaBocaFechada
+; FINALIDADE: Seleciona sprite 2, representando outra posicao da boca.
+; ----------------------------------------------------------------
 proximaBocaFechada:
+    ; Carrega em R0 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #2
+; ----------------------------------------------------------------
+; ROTULO: salvaSpritePacman
+; FINALIDADE: Grava o sprite escolhido na memoria e restaura registradores.
+; ----------------------------------------------------------------
 salvaSpritePacman:
+    ; Armazena o valor de R0 na variavel spritePacman.
     STORE spritePacman, R0
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; ================================================================
@@ -768,62 +1557,130 @@ salvaSpritePacman:
 ; 3 J: canto inferior direito (patrulha)
 ; Nas fases alternadas, os fantasmas 2/3 perseguem o Pac-Man.
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: iniciaFantasmas
+; FINALIDADE: Define posicoes iniciais e anteriores dos quatro inimigos, inclusive na area da casa central.
+; ----------------------------------------------------------------
 iniciaFantasmas:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Carrega em R0 valor imediato #459; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #459
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #539; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #539
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #578; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #578
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #581; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #581
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Carrega em R7 endereco de memoria do simbolo antFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #antFantasmas
+    ; Carrega em R0 valor imediato #499; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #499
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #579; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #579
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #577; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #577
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Incrementa R7 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R7
+    ; Carrega em R0 valor imediato #582; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #582
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: desenhaTodosFantasmas
+; FINALIDADE: Percorre as quatro entradas do vetor de posicoes e desenha cada fantasma.
+; ----------------------------------------------------------------
 desenhaTodosFantasmas:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: desenhaGhostLoop
+; FINALIDADE: Itera pelos indices 0 a 3 e repassa indice e posicao para desenhaSpriteFantasma.
+; ----------------------------------------------------------------
 desenhaGhostLoop:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para fimDesenhaGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ fimDesenhaGhost
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le indiretamente memoria[R7] e copia o valor para R1.
     LOADI R1, R7
+    ; Chama a sub-rotina desenhaSpriteFantasma; endereco de retorno vai para a pilha.
     CALL desenhaSpriteFantasma
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para desenhaGhostLoop; nao empilha endereco de retorno.
     JMP desenhaGhostLoop
+; ----------------------------------------------------------------
+; ROTULO: fimDesenhaGhost
+; FINALIDADE: Finaliza desenho dos quatro inimigos e restaura registradores.
+; ----------------------------------------------------------------
 fimDesenhaGhost:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; ================================================================
@@ -834,508 +1691,1139 @@ fimDesenhaGhost:
 ; do laranja na paleta de 16 cores disponivel).
 ; Cor aplicada apenas ao OUTCHAR; nao altera o mapa.
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: desenhaSpriteFantasma
+; FINALIDADE: Escolhe indice de caractere e cor a partir do numero do inimigo. Usa sprite 10 para o rosa.
+; ----------------------------------------------------------------
 desenhaSpriteFantasma:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R0 valor imediato #3; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #3
+    ; Soma R0 + R2, salvando o resultado em R0.
     ADD R0, R0, R2
+    ; Carrega em R7 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #0
+    ; Compara R2 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R7
+    ; Desvia para corGhostVermelha quando o resultado da comparacao anterior indica igualdade.
     JEQ corGhostVermelha
+    ; Carrega em R7 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #1
+    ; Compara R2 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R7
+    ; Desvia para corGhostRosa quando o resultado da comparacao anterior indica igualdade.
     JEQ corGhostRosa
+    ; Carrega em R7 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #2
+    ; Compara R2 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R7
+    ; Desvia para corGhostCiano quando o resultado da comparacao anterior indica igualdade.
     JEQ corGhostCiano
+    ; Carrega em R7 cor oliva 3 deslocada em 256; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #768
+    ; Salto incondicional para imprimeSpriteGhost; nao empilha endereco de retorno.
     JMP imprimeSpriteGhost
+; ----------------------------------------------------------------
+; ROTULO: corGhostVermelha
+; FINALIDADE: Seleciona deslocamento vermelho de cor (9*256).
+; ----------------------------------------------------------------
 corGhostVermelha:
+    ; Carrega em R7 cor vermelha 9 deslocada em 256; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #2304
+    ; Salto incondicional para imprimeSpriteGhost; nao empilha endereco de retorno.
     JMP imprimeSpriteGhost
+; ----------------------------------------------------------------
+; ROTULO: corGhostRosa
+; FINALIDADE: Corrige o indice do sprite do Pinky para 10 e seleciona rosa (13*256).
+; ----------------------------------------------------------------
 corGhostRosa:
+    ; Carrega em R0 valor imediato #10; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #10
+    ; Carrega em R7 cor rosa 13 deslocada em 256; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #3328
+    ; Salto incondicional para imprimeSpriteGhost; nao empilha endereco de retorno.
     JMP imprimeSpriteGhost
+; ----------------------------------------------------------------
+; ROTULO: corGhostCiano
+; FINALIDADE: Seleciona ciano (6*256).
+; ----------------------------------------------------------------
 corGhostCiano:
+    ; Carrega em R7 cor ciano 6 deslocada em 256; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #1536
+; ----------------------------------------------------------------
+; ROTULO: imprimeSpriteGhost
+; FINALIDADE: Soma codigo de caractere com deslocamento de cor e executa OUTCHAR.
+; ----------------------------------------------------------------
 imprimeSpriteGhost:
+    ; Soma R0 + R7, salvando o resultado em R0.
     ADD R0, R0, R7
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: apagaTodosFantasmas
+; FINALIDADE: Antes de respawn, restaura o conteudo logico nas quatro posicoes ocupadas.
+; ----------------------------------------------------------------
 apagaTodosFantasmas:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: apagaGhostLoop
+; FINALIDADE: Percorre os quatro inimigos e chama restauraCelula na posicao de cada um.
+; ----------------------------------------------------------------
 apagaGhostLoop:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para fimApagaGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ fimApagaGhost
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le indiretamente memoria[R7] e copia o valor para R1.
     LOADI R1, R7
+    ; Chama a sub-rotina restauraCelula; endereco de retorno vai para a pilha.
     CALL restauraCelula
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para apagaGhostLoop; nao empilha endereco de retorno.
     JMP apagaGhostLoop
+; ----------------------------------------------------------------
+; ROTULO: fimApagaGhost
+; FINALIDADE: Conclui restauracao das posicoes e retorna.
+; ----------------------------------------------------------------
 fimApagaGhost:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; R1 posicao candidata: define flagDano=1 se houver fantasma
+; ----------------------------------------------------------------
+; ROTULO: colisaoPosicaoPacman
+; FINALIDADE: Verifica se uma posicao candidata do jogador coincide com algum dos quatro fantasmas.
+; ----------------------------------------------------------------
 colisaoPosicaoPacman:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: loopColisaoPac
+; FINALIDADE: Compara R1 com cada posicao do vetor; em caso de igualdade, levanta flagDano.
+; ----------------------------------------------------------------
 loopColisaoPac:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para fimColisaoPac quando o resultado da comparacao anterior indica igualdade.
     JEQ fimColisaoPac
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para proximaColisaoPac quando o resultado da comparacao anterior indica diferenca.
     JNE proximaColisaoPac
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Armazena o valor de R0 na variavel flagDano.
     STORE flagDano, R0
+; ----------------------------------------------------------------
+; ROTULO: proximaColisaoPac
+; FINALIDADE: Avanca para o proximo fantasma.
+; ----------------------------------------------------------------
 proximaColisaoPac:
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para loopColisaoPac; nao empilha endereco de retorno.
     JMP loopColisaoPac
+; ----------------------------------------------------------------
+; ROTULO: fimColisaoPac
+; FINALIDADE: Recupera registradores e retorna com a flag em memoria.
+; ----------------------------------------------------------------
 fimColisaoPac:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: movimentaTodosFantasmas
+; FINALIDADE: Executa a decisao de movimento de cada inimigo e incrementa a fase da IA.
+; ----------------------------------------------------------------
 movimentaTodosFantasmas:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: moveTodosLoop
+; FINALIDADE: Trata um fantasma por vez. Para cedo quando uma colisao e detectada.
+; ----------------------------------------------------------------
 moveTodosLoop:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para fimMoveTodos quando o resultado da comparacao anterior indica igualdade.
     JEQ fimMoveTodos
+    ; Armazena o valor de R2 na variavel indiceFantasma.
     STORE indiceFantasma, R2
+    ; Chama a sub-rotina moveUmFantasma; endereco de retorno vai para a pilha.
     CALL moveUmFantasma
+    ; Le a variavel de memoria flagDano e coloca seu conteudo em R0.
     LOAD R0, flagDano
+    ; Carrega em R1 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #0
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para fimMoveTodos quando o resultado da comparacao anterior indica diferenca.
     JNE fimMoveTodos
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para moveTodosLoop; nao empilha endereco de retorno.
     JMP moveTodosLoop
+; ----------------------------------------------------------------
+; ROTULO: fimMoveTodos
+; FINALIDADE: Atualiza faseIA em ciclo de 28 passos antes de encerrar a rodada.
+; ----------------------------------------------------------------
 fimMoveTodos:
     ; Alterna patrulha/perseguicao periodicamente
+    ; Le a variavel de memoria faseIA e coloca seu conteudo em R0.
     LOAD R0, faseIA
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Carrega em R1 valor imediato #28; LOADN nao consulta a memoria nesse instante.
     LOADN R1, #28
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para salvaFaseIA quando o resultado da comparacao anterior indica diferenca.
     JNE salvaFaseIA
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+; ----------------------------------------------------------------
+; ROTULO: salvaFaseIA
+; FINALIDADE: Armazena fase atual da IA e encerra o procedimento.
+; ----------------------------------------------------------------
 salvaFaseIA:
+    ; Armazena o valor de R0 na variavel faseIA.
     STORE faseIA, R0
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
+; ----------------------------------------------------------------
+; ROTULO: moveUmFantasma
+; FINALIDADE: Rotina de navegacao de um inimigo: saida da casa, escolha de alvo, avaliacao de vizinhos e movimentacao.
+; ----------------------------------------------------------------
 moveUmFantasma:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R3 para preservar seu valor durante esta rotina.
     PUSH R3
+    ; Empilha R4 para preservar seu valor durante esta rotina.
     PUSH R4
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Le a variavel de memoria indiceFantasma e coloca seu conteudo em R2.
     LOAD R2, indiceFantasma
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le indiretamente memoria[R7] e copia o valor para R1.
     LOADI R1, R7
+    ; Armazena o valor de R1 na variavel posAtualFantasma.
     STORE posAtualFantasma, R1
+    ; Carrega em R7 endereco de memoria do simbolo antFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #antFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Armazena o valor de R0 na variavel posAnteriorFantasma.
     STORE posAnteriorFantasma, R0
 
     ; Fantasmas saem da casa por corredor central conhecido
+    ; Carrega em R0 valor imediato #578; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #578
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostEsquerda quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostEsquerda
+    ; Carrega em R0 valor imediato #581; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #581
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostDireita quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostDireita
+    ; Carrega em R0 valor imediato #580; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #580
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostDireita quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostDireita
+    ; Carrega em R0 valor imediato #579; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #579
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostCima quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostCima
+    ; Carrega em R0 valor imediato #539; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #539
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostCima quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostCima
+    ; Carrega em R0 valor imediato #499; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #499
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para saiGhostCima quando o resultado da comparacao anterior indica igualdade.
     JEQ saiGhostCima
+    ; Salto incondicional para defineAlvoFantasma; nao empilha endereco de retorno.
     JMP defineAlvoFantasma
+; ----------------------------------------------------------------
+; ROTULO: saiGhostEsquerda
+; FINALIDADE: Passo especial na saida da casa: move uma coluna para direita na representacao linear.
+; ----------------------------------------------------------------
 saiGhostEsquerda:
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para validaSaidaGhost; nao empilha endereco de retorno.
     JMP validaSaidaGhost
+; ----------------------------------------------------------------
+; ROTULO: saiGhostDireita
+; FINALIDADE: Passo especial na saida da casa: move uma coluna para esquerda.
+; ----------------------------------------------------------------
 saiGhostDireita:
+    ; Decrementa R1 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R1
+    ; Salto incondicional para validaSaidaGhost; nao empilha endereco de retorno.
     JMP validaSaidaGhost
+; ----------------------------------------------------------------
+; ROTULO: saiGhostCima
+; FINALIDADE: Passo especial na saida da casa: move uma linha para cima (-40).
+; ----------------------------------------------------------------
 saiGhostCima:
+    ; Subtrai R5 de R1, gravando em R1.
     SUB R1, R1, R5
+; ----------------------------------------------------------------
+; ROTULO: validaSaidaGhost
+; FINALIDADE: Bloqueia saida sobre outro fantasma antes de aplicar o passo predeterminado.
+; ----------------------------------------------------------------
 validaSaidaGhost:
+    ; Chama a sub-rotina posOcupadaOutroGhost; endereco de retorno vai para a pilha.
     CALL posOcupadaOutroGhost
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Compara R7 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R7, R0
+    ; Desvia para fimMoveUmFantasma quando o resultado da comparacao anterior indica igualdade.
     JEQ fimMoveUmFantasma
+    ; Salto incondicional para aplicaMovimentoGhost; nao empilha endereco de retorno.
     JMP aplicaMovimentoGhost
 
 ; Seleciona um alvo conforme indice e fase IA
+; ----------------------------------------------------------------
+; ROTULO: defineAlvoFantasma
+; FINALIDADE: Escolhe comportamento de perseguicao ou patrulha conforme indice do inimigo.
+; ----------------------------------------------------------------
 defineAlvoFantasma:
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R0.
     LOAD R0, posPacman
+    ; Armazena o valor de R0 na variavel alvoFantasma.
     STORE alvoFantasma, R0
+    ; Le a variavel de memoria indiceFantasma e coloca seu conteudo em R2.
     LOAD R2, indiceFantasma
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para alvoAntecipacao quando o resultado da comparacao anterior indica igualdade.
     JEQ alvoAntecipacao
+    ; Carrega em R0 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #2
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para alvoPatrulhaEsq quando o resultado da comparacao anterior indica igualdade.
     JEQ alvoPatrulhaEsq
+    ; Carrega em R0 valor imediato #3; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #3
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para alvoPatrulhaDir quando o resultado da comparacao anterior indica igualdade.
     JEQ alvoPatrulhaDir
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoAntecipacao
+; FINALIDADE: Para fantasma 1, considera direcao horizontal do Pac-Man.
+; ----------------------------------------------------------------
 alvoAntecipacao:
     ; Coluna duas casas a frente do Pac-Man, sem sair da tela
+    ; Le a variavel de memoria direcaoPacman e coloca seu conteudo em R0.
     LOAD R0, direcaoPacman
+    ; Carrega em R7 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #1
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para alvoDuasDireita quando o resultado da comparacao anterior indica igualdade.
     JEQ alvoDuasDireita
+    ; Carrega em R7 valor imediato #3; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #3
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para alvoDuasEsquerda quando o resultado da comparacao anterior indica igualdade.
     JEQ alvoDuasEsquerda
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoDuasDireita
+; FINALIDADE: Alvo duas colunas a direita da posicao do jogador.
+; ----------------------------------------------------------------
 alvoDuasDireita:
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R0.
     LOAD R0, posPacman
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Armazena o valor de R0 na variavel alvoFantasma.
     STORE alvoFantasma, R0
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoDuasEsquerda
+; FINALIDADE: Alvo duas colunas a esquerda da posicao do jogador.
+; ----------------------------------------------------------------
 alvoDuasEsquerda:
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R0.
     LOAD R0, posPacman
+    ; Decrementa R0 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R0
+    ; Decrementa R0 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R0
+    ; Armazena o valor de R0 na variavel alvoFantasma.
     STORE alvoFantasma, R0
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoPatrulhaEsq
+; FINALIDADE: Se faseIA <=14, fantasma 2 visa o canto superior esquerdo; fora dessa fase visa o jogador.
+; ----------------------------------------------------------------
 alvoPatrulhaEsq:
+    ; Le a variavel de memoria faseIA e coloca seu conteudo em R0.
     LOAD R0, faseIA
+    ; Carrega em R7 valor imediato #14; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #14
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para alvoCantoEsq quando o resultado da comparacao anterior indica menor ou igual.
     JLE alvoCantoEsq
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoCantoEsq
+; FINALIDADE: Seleciona a posicao 242 como alvo de patrulha.
+; ----------------------------------------------------------------
 alvoCantoEsq:
+    ; Carrega em R0 valor imediato #242; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #242
+    ; Armazena o valor de R0 na variavel alvoFantasma.
     STORE alvoFantasma, R0
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoPatrulhaDir
+; FINALIDADE: Se faseIA <=14, fantasma 3 visa o canto inferior direito; fora dessa fase visa o jogador.
+; ----------------------------------------------------------------
 alvoPatrulhaDir:
+    ; Le a variavel de memoria faseIA e coloca seu conteudo em R0.
     LOAD R0, faseIA
+    ; Carrega em R7 valor imediato #14; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #14
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para alvoCantoDir quando o resultado da comparacao anterior indica menor ou igual.
     JLE alvoCantoDir
+    ; Salto incondicional para comecaBuscaGhost; nao empilha endereco de retorno.
     JMP comecaBuscaGhost
+; ----------------------------------------------------------------
+; ROTULO: alvoCantoDir
+; FINALIDADE: Seleciona a posicao 957 como alvo de patrulha.
+; ----------------------------------------------------------------
 alvoCantoDir:
+    ; Carrega em R0 valor imediato #957; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #957
+    ; Armazena o valor de R0 na variavel alvoFantasma.
     STORE alvoFantasma, R0
 
+; ----------------------------------------------------------------
+; ROTULO: comecaBuscaGhost
+; FINALIDADE: Inicializa custo minimo e posicao escolhida para avaliar quatro vizinhos.
+; ----------------------------------------------------------------
 comecaBuscaGhost:
+    ; Carrega em R0 distancia inicial suficientemente alta; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #32767
+    ; Armazena o valor de R0 na variavel melhorDistFantasma.
     STORE melhorDistFantasma, R0
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R0.
     LOAD R0, posAtualFantasma
+    ; Armazena o valor de R0 na variavel melhorPosFantasma.
     STORE melhorPosFantasma, R0
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: loopQuatroDirecoes
+; FINALIDADE: Para cada direcao 0..3, calcula uma posicao vizinha do fantasma.
+; ----------------------------------------------------------------
 loopQuatroDirecoes:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para finalBuscaGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ finalBuscaGhost
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R1.
     LOAD R1, posAtualFantasma
+    ; Carrega em R0 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #0
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para vizinhoCima quando o resultado da comparacao anterior indica igualdade.
     JEQ vizinhoCima
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para vizinhoDireita quando o resultado da comparacao anterior indica igualdade.
     JEQ vizinhoDireita
+    ; Carrega em R0 valor imediato #2; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #2
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para vizinhoBaixo quando o resultado da comparacao anterior indica igualdade.
     JEQ vizinhoBaixo
+    ; Decrementa R1 em uma unidade; utilizado em contadores, vidas ou deslocamento para esquerda.
     DEC R1
+    ; Salto incondicional para validaVizinhoGhost; nao empilha endereco de retorno.
     JMP validaVizinhoGhost
+; ----------------------------------------------------------------
+; ROTULO: vizinhoCima
+; FINALIDADE: Vizinho na linha acima, indice atual menos 40.
+; ----------------------------------------------------------------
 vizinhoCima:
+    ; Subtrai R5 de R1, gravando em R1.
     SUB R1, R1, R5
+    ; Salto incondicional para validaVizinhoGhost; nao empilha endereco de retorno.
     JMP validaVizinhoGhost
+; ----------------------------------------------------------------
+; ROTULO: vizinhoDireita
+; FINALIDADE: Vizinho na coluna a direita, indice mais 1.
+; ----------------------------------------------------------------
 vizinhoDireita:
+    ; Incrementa R1 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R1
+    ; Salto incondicional para validaVizinhoGhost; nao empilha endereco de retorno.
     JMP validaVizinhoGhost
+; ----------------------------------------------------------------
+; ROTULO: vizinhoBaixo
+; FINALIDADE: Vizinho na linha abaixo, indice mais 40.
+; ----------------------------------------------------------------
 vizinhoBaixo:
+    ; Soma R1 + R5, salvando o resultado em R1.
     ADD R1, R1, R5
+; ----------------------------------------------------------------
+; ROTULO: validaVizinhoGhost
+; FINALIDADE: Rejeita porta da casa, indice invalido, paredes, outros inimigos e recuo imediato; mede distancia restante.
+; ----------------------------------------------------------------
 validaVizinhoGhost:
     ; Impede que fantasmas que ja sairam voltem
     ; pela porta estreita da casa (499 e 500).
     ; As rotinas saiGhost... continuam autorizadas
     ; a usar a porta durante a saida inicial.
+    ; Carrega em R0 valor imediato #499; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #499
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ proxVizinhoGhost
+    ; Carrega em R0 valor imediato #500; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #500
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ proxVizinhoGhost
     ; Verifica limites antes de LOADI
+    ; Carrega em R0 valor imediato #1199; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1199
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para vizinhoDentroTela quando o resultado da comparacao anterior indica menor ou igual.
     JLE vizinhoDentroTela
+    ; Salto incondicional para proxVizinhoGhost; nao empilha endereco de retorno.
     JMP proxVizinhoGhost
+; ----------------------------------------------------------------
+; ROTULO: vizinhoDentroTela
+; FINALIDADE: Consulta parede e ocupacao e calcula pontuacao Manhattan de vizinho valido.
+; ----------------------------------------------------------------
 vizinhoDentroTela:
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Carrega em R7 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #'#'
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ proxVizinhoGhost
     ; impede entrar em outros fantasmas
+    ; Chama a sub-rotina posOcupadaOutroGhost; endereco de retorno vai para a pilha.
     CALL posOcupadaOutroGhost
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Compara R7 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R7, R0
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ proxVizinhoGhost
     ; evita voltar imediatamente exceto se sem caminho
+    ; Le a variavel de memoria posAnteriorFantasma e coloca seu conteudo em R0.
     LOAD R0, posAnteriorFantasma
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica igualdade.
     JEQ proxVizinhoGhost
     ; preserva candidato R1 e contador R2 durante distancia
+    ; Chama a sub-rotina distanciaDoAlvo; endereco de retorno vai para a pilha.
     CALL distanciaDoAlvo
+    ; Le a variavel de memoria melhorDistFantasma e coloca seu conteudo em R7.
     LOAD R7, melhorDistFantasma
+    ; Compara R7 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R7, R0
+    ; Desvia para proxVizinhoGhost quando o resultado da comparacao anterior indica menor ou igual.
     JLE proxVizinhoGhost
+    ; Armazena o valor de R0 na variavel melhorDistFantasma.
     STORE melhorDistFantasma, R0
+    ; Armazena o valor de R1 na variavel melhorPosFantasma.
     STORE melhorPosFantasma, R1
+; ----------------------------------------------------------------
+; ROTULO: proxVizinhoGhost
+; FINALIDADE: Descarta a opcao corrente ou avanca para a proxima direcao.
+; ----------------------------------------------------------------
 proxVizinhoGhost:
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para loopQuatroDirecoes; nao empilha endereco de retorno.
     JMP loopQuatroDirecoes
 
+; ----------------------------------------------------------------
+; ROTULO: finalBuscaGhost
+; FINALIDADE: Se nenhum vizinho novo foi escolhido, considera voltar para a posicao anterior como saida de beco.
+; ----------------------------------------------------------------
 finalBuscaGhost:
+    ; Le a variavel de memoria melhorPosFantasma e coloca seu conteudo em R1.
     LOAD R1, melhorPosFantasma
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R0.
     LOAD R0, posAtualFantasma
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para aplicaMovimentoGhost quando o resultado da comparacao anterior indica diferenca.
     JNE aplicaMovimentoGhost
     ; Beco sem saida: pode voltar, mas nao sobre outros fantasmas
+    ; Le a variavel de memoria posAnteriorFantasma e coloca seu conteudo em R1.
     LOAD R1, posAnteriorFantasma
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R0.
     LOAD R0, posAtualFantasma
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para fimMoveUmFantasma quando o resultado da comparacao anterior indica igualdade.
     JEQ fimMoveUmFantasma
+    ; Chama a sub-rotina posOcupadaOutroGhost; endereco de retorno vai para a pilha.
     CALL posOcupadaOutroGhost
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Compara R7 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R7, R0
+    ; Desvia para fimMoveUmFantasma quando o resultado da comparacao anterior indica igualdade.
     JEQ fimMoveUmFantasma
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Le indiretamente memoria[R7] e copia o valor para R0.
     LOADI R0, R7
+    ; Carrega em R7 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #'#'
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para fimMoveUmFantasma quando o resultado da comparacao anterior indica igualdade.
     JEQ fimMoveUmFantasma
 
+; ----------------------------------------------------------------
+; ROTULO: aplicaMovimentoGhost
+; FINALIDADE: Compara destino com Pac-Man. Em contato, sinaliza dano antes de alterar os sprites.
+; ----------------------------------------------------------------
 aplicaMovimentoGhost:
     ; Colisao contra Pac-Man, sem corromper pilha
+    ; Le a variavel de memoria posPacman e coloca seu conteudo em R0.
     LOAD R0, posPacman
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para desenhaMovimentoGhost quando o resultado da comparacao anterior indica diferenca.
     JNE desenhaMovimentoGhost
+    ; Carrega em R0 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #1
+    ; Armazena o valor de R0 na variavel flagDano.
     STORE flagDano, R0
+    ; Salto incondicional para fimMoveUmFantasma; nao empilha endereco de retorno.
     JMP fimMoveUmFantasma
 
+; ----------------------------------------------------------------
+; ROTULO: desenhaMovimentoGhost
+; FINALIDADE: Restaura a celula antiga, atualiza posicao anterior e atual e desenha o novo sprite.
+; ----------------------------------------------------------------
 desenhaMovimentoGhost:
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R1.
     LOAD R1, posAtualFantasma
+    ; Chama a sub-rotina restauraCelula; endereco de retorno vai para a pilha.
     CALL restauraCelula
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
     ; Atualiza anterior e atual no vetor apropriado
+    ; Le a variavel de memoria indiceFantasma e coloca seu conteudo em R2.
     LOAD R2, indiceFantasma
+    ; Carrega em R7 endereco de memoria do simbolo antFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #antFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Le a variavel de memoria posAtualFantasma e coloca seu conteudo em R0.
     LOAD R0, posAtualFantasma
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
+    ; Carrega em R7 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #posFantasmas
+    ; Soma R7 + R2, salvando o resultado em R7.
     ADD R7, R7, R2
+    ; Escreve R1 na memoria apontada por R7; acesso indireto.
     STOREI R7, R1
+    ; Chama a sub-rotina desenhaSpriteFantasma; endereco de retorno vai para a pilha.
     CALL desenhaSpriteFantasma
 
+; ----------------------------------------------------------------
+; ROTULO: fimMoveUmFantasma
+; FINALIDADE: Recupera todos os registradores da rotina e retorna.
+; ----------------------------------------------------------------
 fimMoveUmFantasma:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R4 da pilha, na ordem inversa dos PUSH.
     POP R4
+    ; Recupera R3 da pilha, na ordem inversa dos PUSH.
     POP R3
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Se R1 ocupado por outro fantasma, R7=1, senao R7=0
 ; Preserva R0 R1 R2; usa memoria indiceFantasma
+; ----------------------------------------------------------------
+; ROTULO: posOcupadaOutroGhost
+; FINALIDADE: Checa se R1 esta ocupado por outro fantasma; resultado devolvido em R7 (1 sim, 0 nao).
+; ----------------------------------------------------------------
 posOcupadaOutroGhost:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Carrega em R7 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #0
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: loopGhostOcupado
+; FINALIDADE: Percorre vetor de posicoes, ignorando o proprio indiceFantasma.
+; ----------------------------------------------------------------
 loopGhostOcupado:
+    ; Carrega em R0 valor imediato #4; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #4
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para fimGhostOcupado quando o resultado da comparacao anterior indica igualdade.
     JEQ fimGhostOcupado
+    ; Le a variavel de memoria indiceFantasma e coloca seu conteudo em R0.
     LOAD R0, indiceFantasma
+    ; Compara R2 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R2, R0
+    ; Desvia para proxGhostOcupado quando o resultado da comparacao anterior indica igualdade.
     JEQ proxGhostOcupado
+    ; Carrega em R0 endereco de memoria do simbolo posFantasmas; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #posFantasmas
+    ; Soma R0 + R2, salvando o resultado em R0.
     ADD R0, R0, R2
+    ; Le indiretamente memoria[R0] e copia o valor para R0.
     LOADI R0, R0
+    ; Compara R0 e R1 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R1
+    ; Desvia para proxGhostOcupado quando o resultado da comparacao anterior indica diferenca.
     JNE proxGhostOcupado
+    ; Carrega em R7 valor imediato #1; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #1
+    ; Salto incondicional para fimGhostOcupado; nao empilha endereco de retorno.
     JMP fimGhostOcupado
+; ----------------------------------------------------------------
+; ROTULO: proxGhostOcupado
+; FINALIDADE: Avanca para verificar proximo inimigo.
+; ----------------------------------------------------------------
 proxGhostOcupado:
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para loopGhostOcupado; nao empilha endereco de retorno.
     JMP loopGhostOcupado
+; ----------------------------------------------------------------
+; ROTULO: fimGhostOcupado
+; FINALIDADE: Finaliza busca de ocupacao e recupera R0, R1, R2.
+; ----------------------------------------------------------------
 fimGhostOcupado:
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Retorna R0=abs(linhaCandidata-linhaAlvo)+abs(colCandidata-colAlvo)
 ; R1 candidato; preserva R1,R2,R3,R4,R7
+; ----------------------------------------------------------------
+; ROTULO: distanciaDoAlvo
+; FINALIDADE: Calcula distancia Manhattan = |linhaA-linhaB| + |colA-colB|; resultado em R0.
+; ----------------------------------------------------------------
 distanciaDoAlvo:
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R3 para preservar seu valor durante esta rotina.
     PUSH R3
+    ; Empilha R4 para preservar seu valor durante esta rotina.
     PUSH R4
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
+    ; Copia conteudo de R1 para R0, preservando a origem.
     MOV R0, R1
+    ; Carrega em R4 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R4, #0
+; ----------------------------------------------------------------
+; ROTULO: linhaCandidataGhost
+; FINALIDADE: Converte indice linear de candidato em linha e coluna por subtracoes de 40.
+; ----------------------------------------------------------------
 linhaCandidataGhost:
+    ; Carrega em R7 valor imediato #39; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #39
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para fimLinhaCandidataGhost quando o resultado da comparacao anterior indica menor ou igual.
     JLE fimLinhaCandidataGhost
+    ; Subtrai R5 de R0, gravando em R0.
     SUB R0, R0, R5
+    ; Incrementa R4 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R4
+    ; Salto incondicional para linhaCandidataGhost; nao empilha endereco de retorno.
     JMP linhaCandidataGhost
+; ----------------------------------------------------------------
+; ROTULO: fimLinhaCandidataGhost
+; FINALIDADE: Guarda coluna candidata e inicia conversao do alvo.
+; ----------------------------------------------------------------
 fimLinhaCandidataGhost:
+    ; Copia conteudo de R0 para R1, preservando a origem.
     MOV R1, R0
+    ; Le a variavel de memoria alvoFantasma e coloca seu conteudo em R0.
     LOAD R0, alvoFantasma
+    ; Carrega em R2 valor imediato #0; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #0
+; ----------------------------------------------------------------
+; ROTULO: linhaAlvoGhost
+; FINALIDADE: Converte indice linear de alvo em linha e coluna.
+; ----------------------------------------------------------------
 linhaAlvoGhost:
+    ; Carrega em R7 valor imediato #39; LOADN nao consulta a memoria nesse instante.
     LOADN R7, #39
+    ; Compara R0 e R7 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R7
+    ; Desvia para fimLinhaAlvoGhost quando o resultado da comparacao anterior indica menor ou igual.
     JLE fimLinhaAlvoGhost
+    ; Subtrai R5 de R0, gravando em R0.
     SUB R0, R0, R5
+    ; Incrementa R2 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R2
+    ; Salto incondicional para linhaAlvoGhost; nao empilha endereco de retorno.
     JMP linhaAlvoGhost
+; ----------------------------------------------------------------
+; ROTULO: fimLinhaAlvoGhost
+; FINALIDADE: Compara linhas para obter diferenca absoluta.
+; ----------------------------------------------------------------
 fimLinhaAlvoGhost:
+    ; Compara R4 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R4, R2
+    ; Desvia para linhaMenorGhost quando o resultado da comparacao anterior indica menor ou igual.
     JLE linhaMenorGhost
+    ; Subtrai R2 de R4, gravando em R4.
     SUB R4, R4, R2
+    ; Salto incondicional para colunaDistGhost; nao empilha endereco de retorno.
     JMP colunaDistGhost
+; ----------------------------------------------------------------
+; ROTULO: linhaMenorGhost
+; FINALIDADE: Calcula diferenca de linhas quando linha candidata nao e maior que linha alvo.
+; ----------------------------------------------------------------
 linhaMenorGhost:
+    ; Subtrai R4 de R2, gravando em R4.
     SUB R4, R2, R4
+; ----------------------------------------------------------------
+; ROTULO: colunaDistGhost
+; FINALIDADE: Compara colunas para calcular diferenca absoluta.
+; ----------------------------------------------------------------
 colunaDistGhost:
+    ; Compara R1 e R0 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R0
+    ; Desvia para colunaMenorGhost quando o resultado da comparacao anterior indica menor ou igual.
     JLE colunaMenorGhost
+    ; Subtrai R0 de R1, gravando em R1.
     SUB R1, R1, R0
+    ; Salto incondicional para somaDistGhost; nao empilha endereco de retorno.
     JMP somaDistGhost
+; ----------------------------------------------------------------
+; ROTULO: colunaMenorGhost
+; FINALIDADE: Calcula diferenca de colunas no caso complementar.
+; ----------------------------------------------------------------
 colunaMenorGhost:
+    ; Subtrai R1 de R0, gravando em R1.
     SUB R1, R0, R1
+; ----------------------------------------------------------------
+; ROTULO: somaDistGhost
+; FINALIDADE: Soma componentes de linha e coluna; devolve distancia final em R0.
+; ----------------------------------------------------------------
 somaDistGhost:
+    ; Soma R4 + R1, salvando o resultado em R0.
     ADD R0, R4, R1
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R4 da pilha, na ordem inversa dos PUSH.
     POP R4
+    ; Recupera R3 da pilha, na ordem inversa dos PUSH.
     POP R3
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; ================================================================
 ; ROTINAS DE DESENHO REUTILIZADAS DO PROJETO ORIGINAL
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: linhaHorizontal
+; FINALIDADE: Desenha intervalo [R1,R2) avancando uma coluna; cada celula e gravada por gravaCelula.
+; ----------------------------------------------------------------
 linhaHorizontal:
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
 
+; ----------------------------------------------------------------
+; ROTULO: loopHorizontal
+; FINALIDADE: Repete gravaCelula ate atingir final exclusivo R2.
+; ----------------------------------------------------------------
 loopHorizontal:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para terminaHorizontal quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaHorizontal
 
+    ; Chama a sub-rotina gravaCelula; endereco de retorno vai para a pilha.
     CALL gravaCelula
+    ; Soma R1 + R4, salvando o resultado em R1.
     ADD R1, R1, R4
+    ; Salto incondicional para loopHorizontal; nao empilha endereco de retorno.
     JMP loopHorizontal
 
+; ----------------------------------------------------------------
+; ROTULO: terminaHorizontal
+; FINALIDADE: Restaura cursor inicial e retorna.
+; ----------------------------------------------------------------
 terminaHorizontal:
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Desenha uma linha vertical
 ; R0 = caractere
 ; R1 = inicio
 ; R2 = fim exclusivo
+; ----------------------------------------------------------------
+; ROTULO: linhaVertical
+; FINALIDADE: Desenha intervalo vertical avancando 40 posicoes por linha.
+; ----------------------------------------------------------------
 linhaVertical:
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
 
+; ----------------------------------------------------------------
+; ROTULO: loopVertical
+; FINALIDADE: Repete gravaCelula ate atingir R2.
+; ----------------------------------------------------------------
 loopVertical:
+    ; Compara R1 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R2
+    ; Desvia para terminaVertical quando o resultado da comparacao anterior indica igualdade.
     JEQ terminaVertical
 
+    ; Chama a sub-rotina gravaCelula; endereco de retorno vai para a pilha.
     CALL gravaCelula
+    ; Soma R1 + R5, salvando o resultado em R1.
     ADD R1, R1, R5
+    ; Salto incondicional para loopVertical; nao empilha endereco de retorno.
     JMP loopVertical
 
+; ----------------------------------------------------------------
+; ROTULO: terminaVertical
+; FINALIDADE: Restaura cursor inicial e retorna.
+; ----------------------------------------------------------------
 terminaVertical:
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; Armazena no mapa e desenha na tela
 ; R0 = caractere
 ; R1 = posicao
+; ----------------------------------------------------------------
+; ROTULO: gravaCelula
+; FINALIDADE: Grava simbolo logico no vetor mapa; se for #, renderiza sprite azul 7+12*256=3079.
+; ----------------------------------------------------------------
 gravaCelula:
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R7 para preservar seu valor durante esta rotina.
     PUSH R7
 
     ; Armazena o caractere logico
+    ; Copia conteudo de R6 para R7, preservando a origem.
     MOV R7, R6
+    ; Soma R7 + R1, salvando o resultado em R7.
     ADD R7, R7, R1
+    ; Escreve R0 na memoria apontada por R7; acesso indireto.
     STOREI R7, R0
 
     ; Verifica se e parede
+    ; Carrega em R2 simbolo logico de parede; LOADN nao consulta a memoria nesse instante.
     LOADN R2, #'#'
+    ; Compara R0 e R2 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R0, R2
+    ; Desvia para gravaCelulaNormal quando o resultado da comparacao anterior indica diferenca.
     JNE gravaCelulaNormal
 
     ; Desenha sprite 7 em azul
     ; Parede personalizada, indice 7, cor azul
+    ; Carrega em R2 indice 7 com a cor azul 12 (7+12*256); LOADN nao consulta a memoria nesse instante.
     LOADN R2, #3079
+    ; Exibe o caractere/cor codificado em R2 na posicao linear de video indicada por R1.
     OUTCHAR R2, R1
+    ; Salto incondicional para fimGravaCelula; nao empilha endereco de retorno.
     JMP fimGravaCelula
 
+; ----------------------------------------------------------------
+; ROTULO: gravaCelulaNormal
+; FINALIDADE: Quando nao for parede, desenha o caractere logico sem traducao.
+; ----------------------------------------------------------------
 gravaCelulaNormal:
+    ; Exibe o caractere/cor codificado em R0 na posicao linear de video indicada por R1.
     OUTCHAR R0, R1
 
+; ----------------------------------------------------------------
+; ROTULO: fimGravaCelula
+; FINALIDADE: Restaura registradores auxiliares e retorna.
+; ----------------------------------------------------------------
 fimGravaCelula:
+    ; Recupera R7 da pilha, na ordem inversa dos PUSH.
     POP R7
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; ================================================================
@@ -1346,30 +2834,66 @@ fimGravaCelula:
 ; R0 = ponteiro dos pares (posicao, caractere com cor)
 ; 65534 na posicao marca o fim dos dados.
 ; ================================================================
+; ----------------------------------------------------------------
+; ROTULO: desenhaTelaCompacta
+; FINALIDADE: Percorre pares (posicao, caractere_colorido), que guardam somente celulas visiveis. O valor 65534 encerra a lista.
+; ----------------------------------------------------------------
 desenhaTelaCompacta:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Empilha R1 para preservar seu valor durante esta rotina.
     PUSH R1
+    ; Empilha R2 para preservar seu valor durante esta rotina.
     PUSH R2
+    ; Empilha R3 para preservar seu valor durante esta rotina.
     PUSH R3
+    ; Carrega em R3 valor imediato #65534; LOADN nao consulta a memoria nesse instante.
     LOADN R3, #65534
+; ----------------------------------------------------------------
+; ROTULO: loopTelaCompacta
+; FINALIDADE: Le o indice de tela e o valor colorido do proximo par; desenha usando OUTCHAR e avanca.
+; ----------------------------------------------------------------
 loopTelaCompacta:
+    ; Le indiretamente memoria[R0] e copia o valor para R1.
     LOADI R1, R0
+    ; Compara R1 e R3 e atualiza flags usadas por JEQ/JNE/JLE.
     CMP R1, R3
+    ; Desvia para fimTelaCompacta quando o resultado da comparacao anterior indica igualdade.
     JEQ fimTelaCompacta
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Le indiretamente memoria[R0] e copia o valor para R2.
     LOADI R2, R0
+    ; Exibe o caractere/cor codificado em R2 na posicao linear de video indicada por R1.
     OUTCHAR R2, R1
+    ; Incrementa R0 em uma unidade; frequente nos contadores e nos movimentos horizontais.
     INC R0
+    ; Salto incondicional para loopTelaCompacta; nao empilha endereco de retorno.
     JMP loopTelaCompacta
+; ----------------------------------------------------------------
+; ROTULO: fimTelaCompacta
+; FINALIDADE: Recupera os registradores preservados pela rotina compacta.
+; ----------------------------------------------------------------
 fimTelaCompacta:
+    ; Recupera R3 da pilha, na ordem inversa dos PUSH.
     POP R3
+    ; Recupera R2 da pilha, na ordem inversa dos PUSH.
     POP R2
+    ; Recupera R1 da pilha, na ordem inversa dos PUSH.
     POP R1
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 
 ; TELA Inicio - somente 667 celulas visiveis
+; ===== BLOCO GRAFICO: dadosTelaInicio =====
+; Vetor compactado de pares (posicao, caractere+cor) para a tela de abertura.
+; Cada par ocupa duas palavras consecutivas. Somente celulas visiveis sao armazenadas.
+; O valor 65534 e o marcador de fim da lista de pares.
+; Exemplo: posicao 163 seguida de 3103 mostra glifo 31 azul na celula 163.
+; Nao e codigo executavel: sao dados gerados da arte original.
 dadosTelaInicio: var #1335
     static dadosTelaInicio + #0, #163
     static dadosTelaInicio + #1, #3103
@@ -2707,14 +4231,29 @@ dadosTelaInicio: var #1335
     static dadosTelaInicio + #1333, #2817
     static dadosTelaInicio + #1334, #65534
 
+; ----------------------------------------------------------------
+; ROTULO: imprimeTelaInicioPersonalizada
+; FINALIDADE: Passa o endereco da tela inicial compactada para desenhaTelaCompacta.
+; ----------------------------------------------------------------
 imprimeTelaInicioPersonalizada:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Carrega em R0 endereco de memoria do simbolo dadosTelaInicio; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #dadosTelaInicio
+    ; Chama a sub-rotina desenhaTelaCompacta; endereco de retorno vai para a pilha.
     CALL desenhaTelaCompacta
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; TELA GameOver - somente 367 celulas visiveis
+; ===== BLOCO GRAFICO: dadosTelaGameOver =====
+; Vetor compactado de pares (posicao, caractere+cor) para a tela de derrota/Game Over.
+; Cada par ocupa duas palavras consecutivas. Somente celulas visiveis sao armazenadas.
+; O valor 65534 e o marcador de fim da lista de pares.
+; Exemplo: posicao 163 seguida de 3103 mostra glifo 31 azul na celula 163.
+; Nao e codigo executavel: sao dados gerados da arte original.
 dadosTelaGameOver: var #735
     static dadosTelaGameOver + #0, #224
     static dadosTelaGameOver + #1, #3072
@@ -3452,14 +4991,29 @@ dadosTelaGameOver: var #735
     static dadosTelaGameOver + #733, #2560
     static dadosTelaGameOver + #734, #65534
 
+; ----------------------------------------------------------------
+; ROTULO: imprimeTelaGameOverPersonalizada
+; FINALIDADE: Passa o endereco da tela de Game Over compactada para desenhaTelaCompacta.
+; ----------------------------------------------------------------
 imprimeTelaGameOverPersonalizada:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Carrega em R0 endereco de memoria do simbolo dadosTelaGameOver; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #dadosTelaGameOver
+    ; Chama a sub-rotina desenhaTelaCompacta; endereco de retorno vai para a pilha.
     CALL desenhaTelaCompacta
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
 
 ; TELA Vitoria - somente 380 celulas visiveis
+; ===== BLOCO GRAFICO: dadosTelaVitoria =====
+; Vetor compactado de pares (posicao, caractere+cor) para a tela de vitoria.
+; Cada par ocupa duas palavras consecutivas. Somente celulas visiveis sao armazenadas.
+; O valor 65534 e o marcador de fim da lista de pares.
+; Exemplo: posicao 163 seguida de 3103 mostra glifo 31 azul na celula 163.
+; Nao e codigo executavel: sao dados gerados da arte original.
 dadosTelaVitoria: var #761
     static dadosTelaVitoria + #0, #126
     static dadosTelaVitoria + #1, #2816
@@ -4223,9 +5777,18 @@ dadosTelaVitoria: var #761
     static dadosTelaVitoria + #759, #2304
     static dadosTelaVitoria + #760, #65534
 
+; ----------------------------------------------------------------
+; ROTULO: imprimeTelaVitoriaPersonalizada
+; FINALIDADE: Envia o endereco da arte de vitoria compactada para a rotina compartilhada de desenho.
+; ----------------------------------------------------------------
 imprimeTelaVitoriaPersonalizada:
+    ; Empilha R0 para preservar seu valor durante esta rotina.
     PUSH R0
+    ; Carrega em R0 endereco de memoria do simbolo dadosTelaVitoria; LOADN nao consulta a memoria nesse instante.
     LOADN R0, #dadosTelaVitoria
+    ; Chama a sub-rotina desenhaTelaCompacta; endereco de retorno vai para a pilha.
     CALL desenhaTelaCompacta
+    ; Recupera R0 da pilha, na ordem inversa dos PUSH.
     POP R0
+    ; Retorna a sub-rotina chamadora usando o endereco salvo na pilha.
     RTS
