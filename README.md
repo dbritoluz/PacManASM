@@ -103,6 +103,14 @@ PacManASM/
 - **Gerador de Tela Assembly ICMC** — criação de caracteres e telas
 - **Git e GitHub** — versionamento e publicação
 
+## 🎬 Demonstração do jogo
+
+Confira o vídeo de apresentação do Pac-Man desenvolvido em Assembly para o Processador ICMC.
+
+[▶️ Assistir à demonstração completa](./PacMan_ICMC_apresentacao.mp4)
+
+O vídeo apresenta a jogabilidade, a inteligência artificial dos quatro fantasmas, o sistema de pontuação, as vidas e a implementação em Assembly.
+
 ## 🎓 Aprendizados
 
 O desenvolvimento permitiu aplicar conceitos de **arquitetura de computadores e programação de baixo nível**, incluindo uso de registradores, memória, desvios condicionais, sub-rotinas, entrada de teclado, representação do estado do jogo e atualização gráfica por caracteres.
